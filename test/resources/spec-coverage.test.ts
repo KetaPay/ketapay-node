@@ -45,6 +45,7 @@ const calls: Record<string, Call> = {
   concedeDispute: (k) => k.disputes.concede(ids.id, t),
   escalateDispute: (k) => k.disputes.escalate(ids.id, t),
   withdrawDispute: (k) => k.disputes.withdraw(ids.id, t),
+  resolveDispute: (k) => k.disputes.resolve(ids.id, { outcome: 'release', reason: 'Delivered, tracking shows it' }),
   submitDisputeEvidence: (k) => k.disputes.submitEvidence(ids.id, { statement: 'Photos attached here' }, t),
   listDisputeEvidence: (k) => k.disputes.listEvidence(ids.id, t),
   listEscrowChargebacks: (k) => k.chargebacks.listForEscrow(ids.id),
@@ -60,6 +61,8 @@ const calls: Record<string, Call> = {
   confirmPayoutAccount: (k) => k.payoutAccounts.confirm(ids.id, '123456', t),
   listPayoutAccounts: (k) => k.payoutAccounts.list(t),
   deletePayoutAccount: (k) => k.payoutAccounts.del(ids.id, t),
+  createVerificationLink: (k) =>
+    k.verificationLinks.create({ return_url: 'https://example.com/done', refresh_url: 'https://example.com/again' }, t),
   // Webhook endpoints and events
   createWebhookEndpoint: (k) =>
     k.webhookEndpoints.create({ url: 'https://example.com/hooks', enabled_events: ['escrow.funded'] }),
@@ -73,6 +76,7 @@ const calls: Record<string, Call> = {
   getEvent: (k) => k.events.retrieve(ids.id),
   // Sandbox
   testPayCheckoutSession: (k) => k.testHelpers.checkoutSessions.pay(ids.id),
+  testVerifyCustomer: (k) => k.testHelpers.customers.verify({ customerToken: 't' }),
 }
 
 /** operationId -> method and path, read from the spec snapshot. */
