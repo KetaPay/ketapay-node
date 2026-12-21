@@ -103,7 +103,7 @@ jobs:
       - name: E2E tests
         if: steps.configured.outputs.yes == 'true'
         env:
-          KETAPAY_E2E_RUN_ID: e2e-gh-${{ github.run_id }} # stamped on all test data, for cleanup
+          KETAPAY_E2E_RUN_ID: e2e-gh-${{ github.run_id }}-${{ github.run_attempt }} # stamped on all test data, for cleanup
         run: npm run test:e2e -- --reporter=default --reporter=github-actions --reporter=json --outputFile.json=reports/e2e.json
       - name: Test report
         if: always() && steps.configured.outputs.yes == 'true'
