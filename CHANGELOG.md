@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.0-beta.8](https://github.com/KetaPay/ketapay-node/compare/v0.1.0-beta.7...v0.1.0-beta.8) (2026-12-21)
+
+
+### Bug Fixes
+
+* sync the spec, platform sellers' payouts are no longer held ([#64](https://github.com/KetaPay/ketapay-node/issues/64)) ([34f9612](https://github.com/KetaPay/ketapay-node/commit/34f9612bff2e1a2d7fa85e464cd8212acac6aefe))
+
 ## [0.1.0-beta.7](https://github.com/KetaPay/ketapay-node/compare/v0.1.0-beta.6...v0.1.0-beta.7) (2026-11-30)
 
 
