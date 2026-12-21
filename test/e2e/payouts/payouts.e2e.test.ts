@@ -27,8 +27,6 @@ describe.skipIf(!configured)('e2e: payouts', () => {
       const k = ketapay()
       const m = first(escrow)
       const sellerToken = await tokenFor(seller)
-      // A platform's seller is paid once verified; unverified, the payout would wait
-      await k.testHelpers.customers.verify({ customerToken: sellerToken })
       // 0000000001 is the sandbox account whose transfers always fail
       const pending = await k.payoutAccounts.create(
         { bank_code: '057', account_number: '0000000001' },
@@ -48,7 +46,7 @@ describe.skipIf(!configured)('e2e: payouts', () => {
   )
 
   it.skipIf(!served('payout_accounts', 'milestone_payout'))(
-    "[E2E-045] an unverified seller's payout waits for verification, then goes out with payout.sent",
+    "[E2E-045] an unverified seller's payout is not held: it goes out with payout.sent",
     async () => {
       const { escrow, buyer, seller } = await fundedEscrow()
       const k = ketapay()
@@ -61,10 +59,10 @@ describe.skipIf(!configured)('e2e: payouts', () => {
       await k.payoutAccounts.confirm(pending.id, SANDBOX_CODE, { customerToken: sellerToken })
       await k.escrows.milestones.deliver(escrow.id, m.id, { note: 'Done' }, { customerToken: sellerToken })
       await k.escrows.milestones.release(escrow.id, m.id, {}, { customerToken: await tokenFor(buyer) })
-      const held = (await k.escrows.retrieve(escrow.id)).milestones[0]!.payout
-      expect(held?.status).toBe('awaiting_verification')
+      // `sent` already when the payout worker ran in between
+      const released = (await k.escrows.retrieve(escrow.id)).milestones[0]!.payout
+      expect(['processing', 'sent']).toContain(released?.status)
 
-      await k.testHelpers.customers.verify({ customerToken: sellerToken })
       await eventually(
         async () => expect((await k.escrows.retrieve(escrow.id)).milestones[0]!.payout?.status).toBe('sent'),
         PAYOUT_WORKER_WAIT,
@@ -75,7 +73,7 @@ describe.skipIf(!configured)('e2e: payouts', () => {
   )
 
   it.skipIf(!served('payout_accounts', 'milestone_payout'))(
-    "[E2E-046] a held payout's verification_url is the seller's /verify/ page, gone once they are verified",
+    '[E2E-046] a released payout has no verification_url, whether the seller is verified or not',
     async () => {
       const { escrow, buyer, seller } = await fundedEscrow()
       const k = ketapay()
@@ -88,15 +86,14 @@ describe.skipIf(!configured)('e2e: payouts', () => {
       await k.payoutAccounts.confirm(pending.id, SANDBOX_CODE, { customerToken: sellerToken })
       await k.escrows.milestones.deliver(escrow.id, m.id, { note: 'Done' }, { customerToken: sellerToken })
       await k.escrows.milestones.release(escrow.id, m.id, {}, { customerToken: await tokenFor(buyer) })
-      const held = (await k.escrows.retrieve(escrow.id)).milestones[0]!.payout
-      expect(held?.status).toBe('awaiting_verification')
-      expect(held?.verification_url).toMatch(/^https?:\/\/[^/]+\/verify\/t_/)
+      const payout = async () => (await k.escrows.retrieve(escrow.id)).milestones[0]!.payout
+      expect(await payout()).toMatchObject({ verification_url: null })
 
       await k.testHelpers.customers.verify({ customerToken: sellerToken })
-      await eventually(async () => {
-        const payout = (await k.escrows.retrieve(escrow.id)).milestones[0]!.payout
-        expect([payout?.status, payout?.verification_url]).toEqual(['sent', null])
-      }, PAYOUT_WORKER_WAIT)
+      await eventually(
+        async () => expect(await payout()).toMatchObject({ status: 'sent', verification_url: null }),
+        PAYOUT_WORKER_WAIT,
+      )
     },
     PAYOUT_WORKER_WAIT.timeoutMs + 60_000,
   )
