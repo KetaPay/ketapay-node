@@ -126,8 +126,8 @@ export interface paths {
      *     Needs the buyer's customer token, so the payer is verified before money is taken. If the
      *     amount is above the buyer's verification level, this fails with `verification_required`;
      *     send the buyer to the session's `url` to verify. A `409` with `payment_method_not_allowed`
-     *     means bank transfer is off in your checkout settings; `transfer_not_available` means live
-     *     transfers are not open yet (use the card). Card payments go through KetaPay's
+     *     means bank transfer is off in your checkout settings. Bank transfer is the only way to pay
+     *     for now: card payments are coming soon, and when they open they will go through KetaPay's
      *     secure card fields (in `@ketapay/checkout` or the hosted page) so card numbers never
      *     touch your servers.
      */
@@ -359,12 +359,16 @@ export interface paths {
      *     go below zero. Your next earnings pay that off, and you can't withdraw until they have.
      *     Partial refunds aren't supported.
      *
-     *     Needs a key with the `escrows:manage` scope, which is never added to an existing key and
-     *     has to be chosen when the key is made. Refused while the escrow has an open dispute
-     *     (`dispute_open`) or is under review (`escrow_under_review`). A deal between two of your
-     *     customers is never refunded here (`dispute_required`): only they settle it, unless one of
-     *     them raises a dispute for your platform to decide (`POST /disputes/{id}/resolve`). Sends
+     *     Needs a key with the `escrows:manage` scope. Keys made in the dashboard can't have it yet;
+     *     refund there instead, where each refund is confirmed with a code. Refused while the escrow has
+     *     an open dispute (`dispute_open`) or is under review (`escrow_under_review`). A deal between two
+     *     of your customers is never refunded here (`dispute_required`): only they settle it, unless one
+     *     of them raises a dispute for your platform to decide (`POST /disputes/{id}/resolve`). Sends
      *     `escrow.refunded`.
+     *
+     *     An AI assistant connected through Sign in with KetaPay can ask for a refund only after a person
+     *     on your team approves that exact refund on a KetaPay page; without that approval it is refused
+     *     with `confirmation_required` and nothing moves. Your own keys are not affected.
      */
     post: operations['refundEscrow']
     delete?: never
@@ -739,7 +743,9 @@ export interface paths {
      *     ****6789"). The account stays `pending_confirmation`, and receives no money, until you
      *     call `POST /payout_accounts/{id}/confirm` with that code within 10 minutes.
      *
-     *     Confirming makes it the customer's payout account; any earlier one stops receiving money.
+     *     Confirming makes it the account your deals pay this customer to; any earlier one added
+     *     through your key stops receiving money. Accounts the customer set up on another platform,
+     *     or in the KetaPay app, are not affected.
      */
     post: operations['createPayoutAccount']
     delete?: never
@@ -782,8 +788,9 @@ export interface paths {
     post?: never
     /**
      * Remove a payout account
-     * @description Removing the active account makes payouts wait in the seller's KetaPay balance until they
-     *     confirm a new one. Payouts already sent are not affected.
+     * @description Removes an account added through your key (another platform's is `404 resource_not_found`).
+     *     Your deals' payouts then go to the seller's own KetaPay account, or wait in their KetaPay
+     *     balance until you confirm a new one. Payouts already sent are not affected.
      */
     delete: operations['deletePayoutAccount']
     options?: never
@@ -803,16 +810,15 @@ export interface paths {
     /**
      * Create a seller verification link
      * @description A link for the customer whose token you send to verify their identity once (their BVN and a
-     *     selfie, on their phone), on a KetaPay page. Send them to `url`. Once they finish, every
-     *     payout held for them (`awaiting_verification`) goes on to their payout account, and the page
+     *     selfie, on their phone), on a KetaPay page. Send them to `url`. Once they finish, the page
      *     offers a button back to your `return_url`.
+     *
+     *     Optional: KetaPay doesn't hold your sellers' payouts for this. You vet your own customers;
+     *     use it if you want KetaPay's verification as part of that.
      *
      *     The link works for 24 hours (`expires_at`). Opened later, it sends the seller to your
      *     `refresh_url` to get a new one, or back to `return_url` if you gave none. Opened on a
      *     computer, the page shows a code to continue on their phone.
-     *
-     *     You only need this to bring the seller back to your app or site: a held payout's
-     *     `verification_url` works too, without a return button.
      */
     post: operations['createVerificationLink']
     delete?: never
@@ -836,6 +842,10 @@ export interface paths {
      * @description Registers an HTTPS URL to receive events. Without `enabled_events` the endpoint receives
      *     every event, including types added later. The response is the only time `secret` is
      *     shown; store it to verify signatures. Up to 10 endpoints per environment.
+     *
+     *     An AI assistant connected through Sign in with KetaPay needs a person on your team to approve
+     *     the exact endpoint on a KetaPay page first, and can't set `metadata`; without that approval it
+     *     is refused with `confirmation_required`. Your own keys are not affected.
      */
     post: operations['createWebhookEndpoint']
     delete?: never
@@ -857,6 +867,10 @@ export interface paths {
     /**
      * Update a webhook endpoint
      * @description Change the URL or the events, or re-enable an endpoint marked `failing` once it is fixed.
+     *
+     *     An AI assistant connected through Sign in with KetaPay needs a person on your team to approve
+     *     the exact change on a KetaPay page first; without that approval it is refused with
+     *     `confirmation_required`. Your own keys are not affected.
      */
     post: operations['updateWebhookEndpoint']
     /**
@@ -981,9 +995,10 @@ export interface paths {
     put?: never
     /**
      * Verify a customer (sandbox)
-     * @description Verifies the customer whose token you send, as finishing hosted verification would. Every
-     *     payout held for them (`awaiting_verification`) is freed and goes on to their payout account,
-     *     with `payout.sent` or `payout.failed` as usual.
+     * @description Verifies the customer whose token you send, as finishing hosted verification would. A
+     *     payout held for them before KetaPay stopped holding platform sellers
+     *     (`awaiting_verification`) is freed and goes on to their payout account, with `payout.sent`
+     *     or `payout.failed` as usual.
      */
     post: operations['testVerifyCustomer']
     delete?: never
@@ -1239,10 +1254,10 @@ export interface webhooks {
     put?: never
     /**
      * refund.sent
-     * @description Money went back to the buyer. `data.object` is the `Refund`; its `destination` says
-     *     where. During the beta every refund goes to the buyer's KetaPay balance at once. Once
-     *     refunds to the card go live, those can take 5 to 10 working days to show on the
-     *     buyer's statement.
+     * @description Money reached the buyer's bank: the account they paid from, or one they chose on
+     *     KetaPay's refund page. `data.object` is the `Refund`, `sent`, with the account's last 4
+     *     digits. One event per refunded milestone. Sent when the bank confirms the transfer, not
+     *     when the refund is made.
      */
     post: operations['onRefundSent']
     delete?: never
@@ -1262,9 +1277,11 @@ export interface webhooks {
     put?: never
     /**
      * refund.failed
-     * @description The refund couldn't go back the way the money came (expired or closed card, account that
-     *     can't receive). The money is safe in the buyer's KetaPay balance and KetaPay has asked
-     *     them to withdraw it. `data.object` is the `Refund`.
+     * @description The refund couldn't go back to the buyer's bank (the account they paid from can't receive
+     *     it). The money is safe with KetaPay, and KetaPay has emailed the buyer a link to choose an
+     *     account in their own name; once they do, the refund goes there and `refund.sent` follows.
+     *     `data.object` is the `Refund`, `failed`, with `failure_reason`. One event per refunded
+     *     milestone.
      */
     post: operations['onRefundFailed']
     delete?: never
@@ -1476,7 +1493,7 @@ export interface components {
          *     `contact_required`, `party_identity_conflict`, `parties_must_differ`, `milestones_total_mismatch`, `commission_exceeds_contract`,
          *     `commission_not_allowed`, `commission_below_fee`, `amount_too_small`, `amount_requires_custom_rate`,
          *     `release_settings_invalid`, `verification_required`, `checkout_session_not_open`,
-         *     `payment_method_not_allowed`, `transfer_not_available`,
+         *     `payment_method_not_allowed`,
          *     `escrow_already_flagged`, `escrow_state_invalid`, `milestone_not_current`,
          *     `milestone_not_delivered`, `inspection_not_over`, `dispute_open`, `dispute_not_open`, `escrow_under_review`,
          *     `chargeback_not_open`,
@@ -1486,6 +1503,7 @@ export interface components {
          *     `file_type_not_allowed`, `file_not_usable`, `resource_not_found`,
          *     `url_not_https`, `api_key_invalid`, `api_key_expired`, `missing_scope`, `live_mode_not_enabled`,
          *     `platform_not_approved`, `not_the_decider`, `dispute_required`, `rulings_paused`, `daily_limit_reached`,
+         *     `confirmation_required`,
          *     `action_already_scheduled`,
          *     `idempotency_key_missing`, `idempotency_key_reused`, `rate_limited`, `test_mode_only`,
          *     `internal_error`. New codes may be added.
@@ -1505,7 +1523,10 @@ export interface components {
     }
     Release: {
       /**
-       * @description `buyer_confirms`: the seller delivers each milestone and the buyer releases it.
+       * @description `buyer_confirms`: the seller delivers each milestone and the buyer releases it. You
+       *     need a screen where the buyer does that (a customer token from
+       *     `POST /customer_sessions`, then `POST /escrows/{id}/milestones/{milestone_id}/release`);
+       *     without one, use `release_code`.
        *     `release_code`: in person; the buyer gives the seller a 6-digit code per milestone
        *     once satisfied, and the seller entering it releases that milestone.
        * @default buyer_confirms
@@ -1865,10 +1886,10 @@ export interface components {
       milestone_id: string
       amount: components['schemas']['Amount']
       /**
-       * @description `awaiting_verification`: held until the seller verifies their identity (platforms only:
-       *     a seller you name is paid once they have verified, any amount; a business selling for
-       *     itself is never held, nor is the seller of a platform KetaPay has approved to verify its
-       *     own sellers). `awaiting_account`: in the seller's KetaPay balance until they
+       * @description `awaiting_verification`: no longer used for new payouts. KetaPay doesn't hold a
+       *     platform's sellers for its own verification, since the platform vets its customers;
+       *     only a payout held before that change can still show it. `awaiting_account`: in the
+       *     seller's KetaPay balance until they
        *     confirm a payout account. `processing`: transfer started. `sent`: reached the bank.
        *     `failed`: rejected by the bank and back in the seller's balance.
        * @enum {string}
@@ -1883,11 +1904,10 @@ export interface components {
       failure_reason: string | null
       /**
        * Format: uri
-       * @description Where the seller verifies, while the payout is `awaiting_verification`: send them there.
-       *     It is a KetaPay page, the same for every payout of the seller, and needs no sign-in: the
-       *     seller checks their BVN and takes a selfie on their phone. Once they finish, every payout
-       *     held for them goes on to their payout account. In test mode, starting it on the page
-       *     verifies the seller at once. Null in every other status.
+       * @description Where the seller verifies, only while the payout is `awaiting_verification` (a payout
+       *     held before KetaPay stopped holding platform sellers). Null in every other status, which
+       *     is every new payout. To offer KetaPay's verification to a seller, create a link with
+       *     `POST /verification_links`.
        */
       verification_url: string | null
     }
@@ -2238,16 +2258,16 @@ export interface components {
       milestone_id: string
       amount: components['schemas']['Amount']
       /**
-       * @description Where the money went. Always `ketapay_balance` during the beta; `card` and
-       *     `bank_account` once refunds back the way the money came go live (and
-       *     `ketapay_balance` after one of those fails).
+       * @description Where the money goes. `bank_account`: back to the bank account the buyer paid from, or
+       *     one they chose on KetaPay's refund page. `card`: back to the card, once card payments
+       *     open. `ketapay_balance`: a refund made before refunds went back to the bank.
        * @enum {string}
        */
       destination: 'card' | 'bank_account' | 'ketapay_balance'
       /**
-       * @description `processing`: started. `sent`: accepted by the card network or bank. `failed`: could
-       *     not go back the way it came; a new refund with `destination` `ketapay_balance`
-       *     follows straight away.
+       * @description `processing`: on its way to the buyer's bank. `sent`: the bank has it. `failed`: it
+       *     couldn't go back on its own; the money is safe with KetaPay and the buyer has been
+       *     emailed to choose an account, after which it is `processing` again.
        * @enum {string}
        */
       status: 'processing' | 'sent' | 'failed'
@@ -2664,7 +2684,7 @@ export interface components {
         'application/json': components['schemas']['Error']
       }
     }
-    /** @description The key lacks the scope, or the organisation can't do this (for example live keys before verification, `platform_not_approved`, `not_the_decider`, `dispute_required`, `rulings_paused`, `daily_limit_reached`) */
+    /** @description The key lacks the scope, or the organisation can't do this (for example live keys before verification, `platform_not_approved`, `not_the_decider`, `dispute_required`, `rulings_paused`, `daily_limit_reached`, or `confirmation_required` when an AI assistant asks for a change a person has not approved) */
     Forbidden: {
       headers: {
         [name: string]: unknown
@@ -3823,7 +3843,7 @@ export interface operations {
     }
     requestBody?: never
     responses: {
-      /** @description The customer's payout accounts, active first */
+      /** @description The customer's payout accounts added through your key, active first */
       200: {
         headers: {
           [name: string]: unknown
@@ -4049,6 +4069,7 @@ export interface operations {
       }
       400: components['responses']['InvalidRequest']
       401: components['responses']['Unauthenticated']
+      403: components['responses']['Forbidden']
       409: components['responses']['IdempotencyConflict']
       429: components['responses']['RateLimited']
     }
@@ -4112,6 +4133,7 @@ export interface operations {
       }
       400: components['responses']['InvalidRequest']
       401: components['responses']['Unauthenticated']
+      403: components['responses']['Forbidden']
       404: components['responses']['NotFound']
       429: components['responses']['RateLimited']
     }

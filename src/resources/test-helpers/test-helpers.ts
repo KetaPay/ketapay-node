@@ -17,7 +17,7 @@ export class TestHelpers extends Resource {
   readonly customers = {
     /**
      * Verifies the customer whose token you send (`options.customerToken`), as finishing hosted
-     * verification would. Their payouts held as `awaiting_verification` go on to their payout account.
+     * verification would. Payouts don't wait for this: KetaPay no longer holds them for verification.
      */
     verify: (options?: RequestOptions): APIPromise<CustomerVerification> =>
       this.sandbox() ?? this.http.request('POST', '/test_helpers/customers/verify', { body: {}, options }),
